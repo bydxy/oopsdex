@@ -46,7 +46,8 @@ func TestHandbook(t *testing.T) {
 					used = used || p.re.MatchString(ex)
 				}
 				if !used {
-					t.Errorf("no example matches '%s'; put a \\ before [ or ( if it is part of the exact error text", p.re)
+					t.Errorf("no example matches '%s'; add a real error line that does, "+
+						"or put a \\ before signs like [ and ( if they are part of the text", p.re)
 				}
 			}
 			for _, ex := range e.Examples {
@@ -155,6 +156,44 @@ func TestParseEntryMistakes(t *testing.T) {
 				t.Errorf("got error %v, want one that contains %q", err, tt.want)
 			}
 		})
+	}
+}
+
+// TestLoadRejectsMistakes checks that common first-entry mistakes are reported, not
+// silently skipped or accepted.
+func TestLoadRejectsMistakes(t *testing.T) {
+	tests := []struct{ name, file, data, want string }{
+		{"wrong ending", "handbook/errors/a/my-error.md.txt", goodEntry, ".md"},
+		{"upper case extension", "handbook/errors/a/my-error.MD", goodEntry, ".md"},
+		{"template title", "handbook/errors/a/my-error.md",
+			strings.Replace(goodEntry, "title: Something broke", "title: Say in a few words what is wrong", 1), "_template.md"},
+		{"title in double quotes", "handbook/errors/a/my-error.md",
+			strings.Replace(goodEntry, "title: Something broke", `title: "Something broke"`, 1), "double quotes"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := LoadErrors(fstest.MapFS{tt.file: {Data: []byte(tt.data)}})
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("got error %v, want one that contains %q", err, tt.want)
+			}
+		})
+	}
+}
+
+// TestLoadIgnoresStrayFiles checks that files which are not entries, like .gitkeep
+// or README.txt, don't make the load fail.
+func TestLoadIgnoresStrayFiles(t *testing.T) {
+	entries, err := LoadErrors(fstest.MapFS{
+		"handbook/errors/a/.gitkeep":   {Data: []byte("")},
+		"handbook/errors/a/.DS_Store":  {Data: []byte("")},
+		"handbook/errors/a/README.txt": {Data: []byte("notes")},
+		"handbook/errors/a/good.md":    {Data: []byte(goodEntry)},
+	})
+	if err != nil {
+		t.Errorf("stray files should be ignored, got %v", err)
+	}
+	if len(entries) != 1 {
+		t.Errorf("got %d entries, want 1", len(entries))
 	}
 }
 
